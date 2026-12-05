@@ -587,6 +587,15 @@ def absence_check() -> Iterator[None]:
         _absence_check.reset(token)
 
 
+# NFKC keeps typographic quotes and dashes, so a locator typed as ``Don't`` or ``Mon - Fri`` would never
+# find ``Don’t`` or ``Mon – Fri`` on the screen, and OCR engines read these characters as drawn.
+PLAIN_PUNCTUATION = str.maketrans("‘’‚‛“”„‟‐‑‒–—―−", "''''\"\"\"\"-------")
+
+
+def plain_punctuation(text: str) -> str:
+    return text.translate(PLAIN_PUNCTUATION)
+
+
 def compare_text(given_text, target_text, strict: bool = False):
     """
     Compare two text values using exact, partial, and fuzzy matching.
@@ -596,8 +605,8 @@ def compare_text(given_text, target_text, strict: bool = False):
     or fuzzy fallback -- for presence/assertion checks where a false positive is unacceptable.
     """
     # Normalize both texts (case insensitive, strip whitespace)
-    given_text = given_text.strip().lower()
-    target_text = target_text.strip().lower()
+    given_text = plain_punctuation(given_text.strip().lower())
+    target_text = plain_punctuation(target_text.strip().lower())
 
     # Check if either of the strings is empty and return False if so
     if not given_text or not target_text:
