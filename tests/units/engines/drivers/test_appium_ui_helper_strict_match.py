@@ -52,3 +52,47 @@ class TestSeveralMatches:
 
         assert result["count"] == 2
         assert result["occurrence"] == 1
+
+
+NESTED_TREE = (
+    '<hierarchy rotation="0">'
+    "<android.widget.FrameLayout><android.widget.LinearLayout><android.widget.FrameLayout>"
+    '<android.widget.TextView text="Open https://example.com" resource-id="com.app:id/link" bounds="[0,0][200,50]"/>'
+    '<android.widget.TextView text="Open settings" resource-id="com.app:id/settings" bounds="[0,60][200,110]"/>'
+    "</android.widget.FrameLayout></android.widget.LinearLayout></android.widget.FrameLayout>"
+    "</hierarchy>"
+)
+
+
+class TestRelativeMatch:
+    @pytest.mark.parametrize(
+        "xpath",
+        [
+            "/hierarchy/android.widget.FrameLayout/android.widget.FrameLayout/android.widget.TextView[1]",
+            '/android.widget.FrameLayout/android.widget.FrameLayout/android.widget.TextView[@text="Open https://example.com"]',
+        ],
+        ids=["inspector path", "slashes in a literal"],
+    )
+    def test_a_path_that_skips_a_wrapper_is_found(self, xpath):
+        helper = _helper(NESTED_TREE)
+
+        found, _ = helper.find_xpath(xpath)
+
+        assert found is not None
+        assert [node.get("resource-id") for node in helper.root.xpath(found)] == ["com.app:id/link"]
+
+    def test_strict_mode_keeps_to_the_exact_path(self):
+        xpath = "/hierarchy/android.widget.FrameLayout/android.widget.FrameLayout/android.widget.TextView[1]"
+
+        assert _helper(NESTED_TREE).find_xpath(xpath, strict=True) == (None, None)
+
+    def test_a_relative_path_is_valid_xpath_and_keeps_its_literals(self):
+        relative = _helper(NESTED_TREE).make_relative(
+            "/hierarchy/android.widget.FrameLayout/android.widget.LinearLayout"
+            '/android.widget.TextView[@text="a//b/c"]'
+        )
+
+        assert relative == (
+            "/hierarchy//android.widget.FrameLayout//android.widget.LinearLayout"
+            '//android.widget.TextView[@text="a//b/c"]'
+        )

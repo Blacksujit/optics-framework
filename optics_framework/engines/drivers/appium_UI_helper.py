@@ -144,6 +144,33 @@ _LOCATOR_ATTRIBUTES = ("resource-id", "text", "content-desc", "name", "value", "
 _ANCHOR_ATTRIBUTES = ("resource-id", "name", "label")
 
 
+_RELATIVE_STEPS = ("android.widget", "XCUIElementType")
+
+
+def _xpath_steps(xpath: str) -> list[tuple[str, str]]:
+    """The location steps of ``xpath``, each with the ``/`` or ``//`` before it, leaving literals and predicates whole."""
+    steps, separator, step, depth, quote = [], "", "", 0, ""
+    for char in xpath:
+        if char == "/" and depth == 0 and not quote:
+            if step:
+                steps.append((separator, step))
+                separator, step = "", ""
+            separator += char
+            continue
+        step += char
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char in "[(":
+            depth += 1
+        elif char in "])":
+            depth -= 1
+    if step:
+        steps.append((separator, step))
+    return steps
+
+
 def _xpath_step(element) -> tuple[str, bool]:
     """One XPath step for ``element`` and whether it is anchored enough to stop climbing."""
     attributes = [f"@{a}={utils.xpath_literal(element.attrib[a])}" for a in _LOCATOR_ATTRIBUTES if element.attrib.get(a)]
@@ -279,18 +306,18 @@ class UIHelper:
                     f"Error in exact match for XPath '{xpath}': {str(e)}"
                 )
 
-            # 2. Relative Match
-            try:
-                found_xpath = self.find_relative(xpath)
-                if found_xpath:
-                    internal_logger.debug("Xpath found using relative match")
-                    return found_xpath, time_stamp
-            except Exception as e:
-                internal_logger.debug(
-                    f"Error in relative match for XPath '{xpath}': {str(e)}"
-                )
-
             if not strict:
+                # 2. Relative Match
+                try:
+                    found_xpath = self.find_relative(xpath)
+                    if found_xpath:
+                        internal_logger.debug("Xpath found using relative match")
+                        return found_xpath, time_stamp
+                except Exception as e:
+                    internal_logger.debug(
+                        f"Error in relative match for XPath '{xpath}': {str(e)}"
+                    )
+
                 # 3. Partial Match
                 try:
                     found_xpath = self.find_partial(xpath)
@@ -352,29 +379,14 @@ class UIHelper:
         return None
 
     def make_relative(self, xpath):
+        """``xpath`` with each Android widget or iOS element step allowed at any depth below the step before it.
+
+        A ``/`` inside a literal or a predicate, such as the one in ``@text="https://example.com"``, is not a step.
         """
-        Simplifies the XPath by removing intermediate elements,
-        supports both Android and iOS, and avoids redundant `//`.
-        """
-        parts = xpath.split("/")
-        simplified = []
-
-        for part in parts:
-            # Skip empty parts (caused by leading or redundant slashes)
-            if not part:
-                continue
-
-            # Add `//` only if the part starts with specific prefixes and doesn't already have `//`
-            if part.startswith(("android.widget", "XCUIElementType")):
-                if simplified and simplified[-1].startswith("//"):
-                    simplified.append(part)
-                else:
-                    simplified.append("//" + part)
-            else:
-                simplified.append(part)
-
-        # Join the parts back into a single simplified XPath
-        return "/".join(simplified)
+        return "".join(
+            ("//" if step.startswith(_RELATIVE_STEPS) else separator) + step
+            for separator, step in _xpath_steps(xpath)
+        )
 
     def make_partial_match(self, xpath):
         """
